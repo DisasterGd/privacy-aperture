@@ -17,8 +17,9 @@ namespace PrivacyAperture
         private readonly ToolStripMenuItem protectionItem;
         private readonly ToolStripMenuItem shieldItem;
         private bool fallbackWakeOnAnyInput;
+        private bool fallbackWakeArmed;
         private bool suppressNextToggle;
-        private uint automaticWakeTick;
+        private uint shieldWakeTick;
         private bool exiting;
 
         public PrivacyApplicationContext()
@@ -61,7 +62,7 @@ namespace PrivacyAperture
             hotkeys.ToggleShieldRequested += delegate { ToggleShield(); };
 
             wakeInput = new InputWakeMonitor();
-            wakeInput.WakeRequested += WakeFromAutomaticShield;
+            wakeInput.WakeRequested += WakeFromShield;
 
             idleTimer = new Timer();
             idleTimer.Interval = 500;
@@ -80,6 +81,11 @@ namespace PrivacyAperture
                 RestoreAutomaticShield(false);
                 return;
             }
+            if (protectionState.ManualShield)
+            {
+                RestoreManualShield(false);
+                return;
+            }
             if (ConsumeSuppressedToggle()) return;
 
             protectionState.ToggleProtection();
@@ -94,9 +100,15 @@ namespace PrivacyAperture
                 RestoreAutomaticShield(false);
                 return;
             }
+            if (protectionState.ManualShield)
+            {
+                RestoreManualShield(false);
+                return;
+            }
             if (ConsumeSuppressedToggle()) return;
 
             protectionState.ToggleManualShield();
+            StartManualShieldWakeMonitor();
             ApplyOverlayState();
             UpdateUiState();
         }
@@ -108,6 +120,23 @@ namespace PrivacyAperture
                 if (fallbackWakeOnAnyInput && NativeMethods.GetIdleMilliseconds() < 1000U)
                 {
                     RestoreAutomaticShield(true);
+                }
+                return;
+            }
+
+            if (protectionState.ManualShield)
+            {
+                if (fallbackWakeOnAnyInput)
+                {
+                    uint manualIdleMilliseconds = NativeMethods.GetIdleMilliseconds();
+                    if (!fallbackWakeArmed)
+                    {
+                        fallbackWakeArmed = manualIdleMilliseconds >= 1000U;
+                    }
+                    else if (manualIdleMilliseconds < 1000U)
+                    {
+                        RestoreManualShield(true);
+                    }
                 }
                 return;
             }
@@ -128,13 +157,21 @@ namespace PrivacyAperture
         {
             if (!protectionState.TryEnterAutomaticShield()) return;
             fallbackWakeOnAnyInput = !wakeInput.Start();
+            fallbackWakeArmed = true;
             ApplyOverlayState();
             UpdateUiState();
         }
 
-        private void WakeFromAutomaticShield(object sender, WakeInputEventArgs e)
+        private void WakeFromShield(object sender, WakeInputEventArgs e)
         {
-            RestoreAutomaticShield(true);
+            if (protectionState.AutomaticShield)
+            {
+                RestoreAutomaticShield(true);
+            }
+            else if (protectionState.ManualShield)
+            {
+                RestoreManualShield(true);
+            }
         }
 
         private void RestoreAutomaticShield(bool suppressFollowingToggle)
@@ -142,8 +179,35 @@ namespace PrivacyAperture
             if (!protectionState.RestoreAutomaticShield()) return;
             wakeInput.StopAfterWake();
             fallbackWakeOnAnyInput = false;
+            fallbackWakeArmed = false;
             suppressNextToggle = suppressFollowingToggle;
-            automaticWakeTick = unchecked((uint)Environment.TickCount);
+            shieldWakeTick = unchecked((uint)Environment.TickCount);
+            ApplyOverlayState();
+            UpdateUiState();
+        }
+
+        private void StartManualShieldWakeMonitor()
+        {
+            fallbackWakeOnAnyInput = !wakeInput.Start();
+            // The hotkey or tray action that opened the shield is itself recent
+            // input. If low-level hooks are unavailable, wait until that input
+            // has gone idle before treating the next input as a wake request.
+            fallbackWakeArmed = !fallbackWakeOnAnyInput;
+        }
+
+        private void RestoreManualShield(bool suppressFollowingToggle)
+        {
+            if (!protectionState.ManualShield)
+            {
+                return;
+            }
+
+            protectionState.ToggleManualShield();
+            wakeInput.StopAfterWake();
+            fallbackWakeOnAnyInput = false;
+            fallbackWakeArmed = false;
+            suppressNextToggle = suppressFollowingToggle;
+            shieldWakeTick = unchecked((uint)Environment.TickCount);
             ApplyOverlayState();
             UpdateUiState();
         }
@@ -152,7 +216,7 @@ namespace PrivacyAperture
         {
             if (!suppressNextToggle) return false;
             suppressNextToggle = false;
-            uint elapsed = unchecked((uint)Environment.TickCount) - automaticWakeTick;
+            uint elapsed = unchecked((uint)Environment.TickCount) - shieldWakeTick;
             return elapsed <= 750U;
         }
 
@@ -227,7 +291,7 @@ namespace PrivacyAperture
         private static void ShowAbout()
         {
             MessageBox.Show(
-                "隐私光圈 1.0.1\r\n\r\n" +
+                "隐私光圈 1.0.2\r\n\r\n" +
                 "用途：降低身边路人看到屏幕内容的概率。\r\n\r\n" +
                 "边界：它不是访问控制，也不能替代 Windows 锁屏。" +
                 "录屏、远程控制、管理员程序和外部摄像头可能绕过或记录原始内容。" +

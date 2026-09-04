@@ -54,6 +54,11 @@ namespace PrivacyAperture
             {
                 return false;
             }
+            manualState.ToggleManualShield();
+            if (manualState.ManualShield || !manualState.ProtectionEnabled || !manualState.OverlayEnabled)
+            {
+                return false;
+            }
 
             ProtectionState unprotectedState = new ProtectionState(false);
             if (!unprotectedState.TryEnterAutomaticShield() ||

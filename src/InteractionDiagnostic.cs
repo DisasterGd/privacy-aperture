@@ -14,8 +14,9 @@ namespace PrivacyAperture
         private const uint MouseEventRightDown = 0x0008;
         private const uint MouseEventRightUp = 0x0010;
         private const uint KeyboardEventKeyUp = 0x0002;
-        private const byte VirtualKeyF23 = 0x86;
-        private const byte VirtualKeyF24 = 0x87;
+        private const byte VirtualKeyControl = 0x11;
+        private const byte VirtualKeyMenu = 0x12;
+        private const byte VirtualKeyF = 0x46;
 
         public static bool Run(string reportPath)
         {
@@ -27,11 +28,13 @@ namespace PrivacyAperture
             int keyboardUpReceived = 0;
             int mouseWakeCount = 0;
             bool keyboardWakeReceived = false;
+            int manualWakeRestoredCount = 0;
             bool wakeMonitorStarted = false;
             bool rendererActive = false;
             string rendererError = null;
             Point originalCursor = Cursor.Position;
             int phase = 0;
+            ProtectionState manualState = new ProtectionState(true);
 
             AppSettings settings = new AppSettings();
             settings.AutoFullShield = false;
@@ -72,6 +75,11 @@ namespace PrivacyAperture
 
                 wakeMonitor.WakeRequested += delegate(object sender, WakeInputEventArgs e)
                 {
+                    if (manualState.ManualShield)
+                    {
+                        manualState.ToggleManualShield();
+                        manualWakeRestoredCount++;
+                    }
                     if (e.Kind == WakeInputKind.MouseButton)
                     {
                         mouseWakeCount++;
@@ -82,9 +90,14 @@ namespace PrivacyAperture
                         keyboardWakeReceived = true;
                         wakeMonitor.StopAfterWake();
                     }
+                    overlay.ApplyProtectionState(
+                        manualState.OverlayEnabled,
+                        manualState.FullShield);
                 };
 
-                overlay.SetProtectionEnabled(true);
+                overlay.ApplyProtectionState(
+                    manualState.OverlayEnabled,
+                    manualState.FullShield);
                 timer.Interval = 650;
                 timer.Tick += delegate
                 {
@@ -110,6 +123,10 @@ namespace PrivacyAperture
                     }
                     else if (phase == 3)
                     {
+                        manualState.ToggleManualShield();
+                        overlay.ApplyProtectionState(
+                            manualState.OverlayEnabled,
+                            manualState.FullShield);
                         wakeMonitorStarted = wakeMonitor.Start();
                         mouse_event(MouseEventLeftDown, 0, 0, 0, UIntPtr.Zero);
                         phase = 4;
@@ -121,33 +138,51 @@ namespace PrivacyAperture
                     }
                     else if (phase == 5)
                     {
+                        manualState.ToggleManualShield();
+                        overlay.ApplyProtectionState(
+                            manualState.OverlayEnabled,
+                            manualState.FullShield);
                         wakeMonitorStarted = wakeMonitor.Start() && wakeMonitorStarted;
                         mouse_event(MouseEventRightDown | MouseEventRightUp, 0, 0, 0, UIntPtr.Zero);
                         phase = 6;
                     }
                     else if (phase == 6)
                     {
+                        manualState.ToggleManualShield();
+                        overlay.ApplyProtectionState(
+                            manualState.OverlayEnabled,
+                            manualState.FullShield);
                         wakeMonitorStarted = wakeMonitor.Start() && wakeMonitorStarted;
-                        keybd_event(VirtualKeyF24, 0, 0, UIntPtr.Zero);
+                        keybd_event(VirtualKeyControl, 0, 0, UIntPtr.Zero);
                         phase = 7;
                     }
                     else if (phase == 7)
                     {
-                        // Press a second key after the wake message has had a
-                        // chance to run. It must still be swallowed as part of
-                        // the deferred keyboard-hook lifetime.
-                        keybd_event(VirtualKeyF23, 0, 0, UIntPtr.Zero);
+                        // Continue the Ctrl+Alt+F combination after the wake
+                        // message has had a chance to run. Every key must still
+                        // be swallowed as part of the deferred hook lifetime.
+                        keybd_event(VirtualKeyMenu, 0, 0, UIntPtr.Zero);
                         phase = 8;
                     }
                     else if (phase == 8)
                     {
-                        keybd_event(VirtualKeyF23, 0, KeyboardEventKeyUp, UIntPtr.Zero);
+                        keybd_event(VirtualKeyF, 0, 0, UIntPtr.Zero);
                         phase = 9;
                     }
                     else if (phase == 9)
                     {
-                        keybd_event(VirtualKeyF24, 0, KeyboardEventKeyUp, UIntPtr.Zero);
+                        keybd_event(VirtualKeyF, 0, KeyboardEventKeyUp, UIntPtr.Zero);
                         phase = 10;
+                    }
+                    else if (phase == 10)
+                    {
+                        keybd_event(VirtualKeyMenu, 0, KeyboardEventKeyUp, UIntPtr.Zero);
+                        phase = 11;
+                    }
+                    else if (phase == 11)
+                    {
+                        keybd_event(VirtualKeyControl, 0, KeyboardEventKeyUp, UIntPtr.Zero);
+                        phase = 12;
                     }
                     else
                     {
@@ -166,12 +201,14 @@ namespace PrivacyAperture
             bool normalRightClickPassed = rightDownReceived == 1 && rightUpReceived == 1;
             bool automaticWakeClicksBlocked = normalLeftClickPassed && normalRightClickPassed;
             bool automaticWakeKeyboardBlocked = keyboardDownReceived == 0 && keyboardUpReceived == 0;
+            bool manualFullShieldWakeRestored = manualWakeRestoredCount == 3 && !manualState.ManualShield;
             bool passed = rendererActive &&
                           String.IsNullOrEmpty(rendererError) &&
                           normalLeftClickPassed &&
                           normalRightClickPassed &&
                           automaticWakeClicksBlocked &&
                           automaticWakeKeyboardBlocked &&
+                          manualFullShieldWakeRestored &&
                           wakeMonitorStarted &&
                           mouseWakeCount == 2 &&
                           keyboardWakeReceived;
@@ -186,6 +223,8 @@ namespace PrivacyAperture
             report.AppendLine("automatic_wake_left_click_blocked=" + (leftDownReceived == 1 && leftUpReceived == 1));
             report.AppendLine("automatic_wake_right_click_blocked=" + (rightDownReceived == 1 && rightUpReceived == 1));
             report.AppendLine("automatic_wake_keyboard_blocked=" + automaticWakeKeyboardBlocked);
+            report.AppendLine("manual_full_shield_wake_restored=" + manualFullShieldWakeRestored);
+            report.AppendLine("manual_wake_restored_count=" + manualWakeRestoredCount);
             report.AppendLine("keyboard_down_received=" + keyboardDownReceived);
             report.AppendLine("keyboard_up_received=" + keyboardUpReceived);
             report.AppendLine("wake_monitor_started=" + wakeMonitorStarted);

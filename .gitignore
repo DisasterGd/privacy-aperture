@@ -7,9 +7,9 @@ artifacts/
 
 # Keep only the current formal release; older release folders are intentionally removed.
 releases/*
-!releases/1.0.1/
-!releases/1.0.1/**
-releases/1.0.1/*.pdb
+!releases/1.0.2/
+!releases/1.0.2/**
+releases/1.0.2/*.pdb
 
 # Visual Studio / user-specific files
 .vs/
