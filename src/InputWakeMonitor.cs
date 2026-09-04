@@ -25,10 +25,13 @@ namespace PrivacyAperture
     {
         private const int WakeMessage = 0x8001;
         private const int StopMouseHookMessage = 0x8002;
+        private const int StopKeyboardHookMessage = 0x8003;
         private const int KeyboardHookId = 13;
         private const int MouseHookId = 14;
         private const int KeyDownMessage = 0x0100;
+        private const int KeyUpMessage = 0x0101;
         private const int SystemKeyDownMessage = 0x0104;
+        private const int SystemKeyUpMessage = 0x0105;
         private const int LeftButtonDownMessage = 0x0201;
         private const int LeftButtonUpMessage = 0x0202;
         private const int RightButtonDownMessage = 0x0204;
@@ -45,6 +48,10 @@ namespace PrivacyAperture
         private int wakePosted;
         private int pendingMouseUpMessage;
         private int stopMouseHookWhenReleased;
+        private readonly bool[] suppressedKeys = new bool[256];
+        private int suppressedKeyCount;
+        private int suppressKeyboardInput;
+        private int stopKeyboardHookWhenReleased;
 
         public InputWakeMonitor()
         {
@@ -75,6 +82,7 @@ namespace PrivacyAperture
             Interlocked.Exchange(ref wakePosted, 0);
             Interlocked.Exchange(ref pendingMouseUpMessage, 0);
             Interlocked.Exchange(ref stopMouseHookWhenReleased, 0);
+            ClearKeyboardSuppression();
 
             IntPtr module = GetModuleHandle(null);
             keyboardHook = SetWindowsHookEx(KeyboardHookId, keyboardProcedure, module, 0);
@@ -97,13 +105,25 @@ namespace PrivacyAperture
             Interlocked.Exchange(ref stopMouseHookWhenReleased, 0);
             StopKeyboardHook();
             StopMouseHook();
+            ClearKeyboardSuppression();
         }
 
         public void StopAfterWake()
         {
             Active = false;
             Interlocked.Exchange(ref wakePosted, 0);
-            StopKeyboardHook();
+            if (Volatile.Read(ref suppressedKeyCount) == 0)
+            {
+                StopKeyboardHook();
+            }
+            else
+            {
+                Interlocked.Exchange(ref stopKeyboardHookWhenReleased, 1);
+                if (Volatile.Read(ref suppressedKeyCount) == 0)
+                {
+                    StopKeyboardHook();
+                }
+            }
             if (mouseHook == IntPtr.Zero)
             {
                 return;
@@ -124,6 +144,7 @@ namespace PrivacyAperture
 
         private void StopKeyboardHook()
         {
+            Interlocked.Exchange(ref stopKeyboardHookWhenReleased, 0);
             if (keyboardHook != IntPtr.Zero)
             {
                 UnhookWindowsHookEx(keyboardHook);
@@ -157,6 +178,11 @@ namespace PrivacyAperture
             {
                 StopMouseHook();
             }
+            else if (message.Msg == StopKeyboardHookMessage &&
+                     Volatile.Read(ref suppressedKeyCount) == 0)
+            {
+                StopKeyboardHook();
+            }
             base.WndProc(ref message);
         }
 
@@ -172,11 +198,92 @@ namespace PrivacyAperture
         private IntPtr KeyboardHook(int code, IntPtr message, IntPtr data)
         {
             int messageId = message.ToInt32();
-            if (code >= 0 && Active && (messageId == KeyDownMessage || messageId == SystemKeyDownMessage))
+            if (code >= 0 && IsKeyboardMessage(messageId))
             {
-                QueueWake(WakeInputKind.Keyboard);
+                if (Active && IsKeyDownMessage(messageId))
+                {
+                    if (Interlocked.CompareExchange(ref suppressKeyboardInput, 1, 0) == 0)
+                    {
+                        QueueWake(WakeInputKind.Keyboard);
+                    }
+                    MarkKeyDown(GetVirtualKey(data));
+                    return new IntPtr(1);
+                }
+
+                if (Volatile.Read(ref suppressKeyboardInput) != 0)
+                {
+                    if (IsKeyDownMessage(messageId))
+                    {
+                        // Keep swallowing keys pressed while the wake message is
+                        // being dispatched as well. This matters for fast
+                        // modifier combinations (for example Ctrl+Alt+F):
+                        // every swallowed key must remain tracked until its own
+                        // key-up arrives, otherwise the hook could be removed
+                        // while a later key-up is still in flight.
+                        MarkKeyDown(GetVirtualKey(data));
+                    }
+                    else if (IsKeyUpMessage(messageId))
+                    {
+                        MarkKeyUp(GetVirtualKey(data));
+                    }
+                    return new IntPtr(1);
+                }
             }
             return CallNextHookEx(keyboardHook, code, message, data);
+        }
+
+        private static bool IsKeyboardMessage(int message)
+        {
+            return message == KeyDownMessage ||
+                   message == KeyUpMessage ||
+                   message == SystemKeyDownMessage ||
+                   message == SystemKeyUpMessage;
+        }
+
+        private static bool IsKeyDownMessage(int message)
+        {
+            return message == KeyDownMessage || message == SystemKeyDownMessage;
+        }
+
+        private static bool IsKeyUpMessage(int message)
+        {
+            return message == KeyUpMessage || message == SystemKeyUpMessage;
+        }
+
+        private static int GetVirtualKey(IntPtr data)
+        {
+            return data == IntPtr.Zero ? -1 : Marshal.ReadInt32(data);
+        }
+
+        private void MarkKeyDown(int virtualKey)
+        {
+            if (virtualKey < 0 || virtualKey >= suppressedKeys.Length || suppressedKeys[virtualKey])
+            {
+                return;
+            }
+            suppressedKeys[virtualKey] = true;
+            Interlocked.Increment(ref suppressedKeyCount);
+        }
+
+        private void MarkKeyUp(int virtualKey)
+        {
+            if (virtualKey >= 0 && virtualKey < suppressedKeys.Length && suppressedKeys[virtualKey])
+            {
+                suppressedKeys[virtualKey] = false;
+                if (Interlocked.Decrement(ref suppressedKeyCount) == 0 &&
+                    Volatile.Read(ref stopKeyboardHookWhenReleased) != 0)
+                {
+                    PostMessage(Handle, StopKeyboardHookMessage, IntPtr.Zero, IntPtr.Zero);
+                }
+            }
+        }
+
+        private void ClearKeyboardSuppression()
+        {
+            Array.Clear(suppressedKeys, 0, suppressedKeys.Length);
+            Interlocked.Exchange(ref suppressedKeyCount, 0);
+            Interlocked.Exchange(ref suppressKeyboardInput, 0);
+            Interlocked.Exchange(ref stopKeyboardHookWhenReleased, 0);
         }
 
         private IntPtr MouseHook(int code, IntPtr message, IntPtr data)

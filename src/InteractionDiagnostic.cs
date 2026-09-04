@@ -14,6 +14,7 @@ namespace PrivacyAperture
         private const uint MouseEventRightDown = 0x0008;
         private const uint MouseEventRightUp = 0x0010;
         private const uint KeyboardEventKeyUp = 0x0002;
+        private const byte VirtualKeyF23 = 0x86;
         private const byte VirtualKeyF24 = 0x87;
 
         public static bool Run(string reportPath)
@@ -22,6 +23,8 @@ namespace PrivacyAperture
             int leftUpReceived = 0;
             int rightDownReceived = 0;
             int rightUpReceived = 0;
+            int keyboardDownReceived = 0;
+            int keyboardUpReceived = 0;
             int mouseWakeCount = 0;
             bool keyboardWakeReceived = false;
             bool wakeMonitorStarted = false;
@@ -44,9 +47,13 @@ namespace PrivacyAperture
                 target.ClientSize = new Size(520, 320);
                 target.TopMost = true;
                 target.ShowInTaskbar = false;
+                target.KeyPreview = true;
+                target.KeyDown += delegate { keyboardDownReceived++; };
+                target.KeyUp += delegate { keyboardUpReceived++; };
 
                 inputSurface.Dock = DockStyle.Fill;
                 inputSurface.BackColor = Color.FromArgb(37, 99, 235);
+                inputSurface.TabStop = true;
                 inputSurface.MouseDown += delegate(object sender, MouseEventArgs e)
                 {
                     if (e.Button == MouseButtons.Left) leftDownReceived++;
@@ -60,6 +67,7 @@ namespace PrivacyAperture
                 target.Controls.Add(inputSurface);
                 target.Show();
                 target.Activate();
+                inputSurface.Focus();
                 Application.DoEvents();
 
                 wakeMonitor.WakeRequested += delegate(object sender, WakeInputEventArgs e)
@@ -121,8 +129,25 @@ namespace PrivacyAperture
                     {
                         wakeMonitorStarted = wakeMonitor.Start() && wakeMonitorStarted;
                         keybd_event(VirtualKeyF24, 0, 0, UIntPtr.Zero);
-                        keybd_event(VirtualKeyF24, 0, KeyboardEventKeyUp, UIntPtr.Zero);
                         phase = 7;
+                    }
+                    else if (phase == 7)
+                    {
+                        // Press a second key after the wake message has had a
+                        // chance to run. It must still be swallowed as part of
+                        // the deferred keyboard-hook lifetime.
+                        keybd_event(VirtualKeyF23, 0, 0, UIntPtr.Zero);
+                        phase = 8;
+                    }
+                    else if (phase == 8)
+                    {
+                        keybd_event(VirtualKeyF23, 0, KeyboardEventKeyUp, UIntPtr.Zero);
+                        phase = 9;
+                    }
+                    else if (phase == 9)
+                    {
+                        keybd_event(VirtualKeyF24, 0, KeyboardEventKeyUp, UIntPtr.Zero);
+                        phase = 10;
                     }
                     else
                     {
@@ -140,11 +165,13 @@ namespace PrivacyAperture
             bool normalLeftClickPassed = leftDownReceived == 1 && leftUpReceived == 1;
             bool normalRightClickPassed = rightDownReceived == 1 && rightUpReceived == 1;
             bool automaticWakeClicksBlocked = normalLeftClickPassed && normalRightClickPassed;
+            bool automaticWakeKeyboardBlocked = keyboardDownReceived == 0 && keyboardUpReceived == 0;
             bool passed = rendererActive &&
                           String.IsNullOrEmpty(rendererError) &&
                           normalLeftClickPassed &&
                           normalRightClickPassed &&
                           automaticWakeClicksBlocked &&
+                          automaticWakeKeyboardBlocked &&
                           wakeMonitorStarted &&
                           mouseWakeCount == 2 &&
                           keyboardWakeReceived;
@@ -158,6 +185,9 @@ namespace PrivacyAperture
             report.AppendLine("normal_right_click_passed=" + normalRightClickPassed);
             report.AppendLine("automatic_wake_left_click_blocked=" + (leftDownReceived == 1 && leftUpReceived == 1));
             report.AppendLine("automatic_wake_right_click_blocked=" + (rightDownReceived == 1 && rightUpReceived == 1));
+            report.AppendLine("automatic_wake_keyboard_blocked=" + automaticWakeKeyboardBlocked);
+            report.AppendLine("keyboard_down_received=" + keyboardDownReceived);
+            report.AppendLine("keyboard_up_received=" + keyboardUpReceived);
             report.AppendLine("wake_monitor_started=" + wakeMonitorStarted);
             report.AppendLine("mouse_button_wake_count=" + mouseWakeCount);
             report.AppendLine("keyboard_wake_received=" + keyboardWakeReceived);

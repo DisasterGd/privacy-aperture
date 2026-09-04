@@ -41,7 +41,7 @@ namespace PrivacyAperture
 
             AddStep(1, "日常保护", "Ctrl+Alt+B 开关保护。开启后，鼠标附近清晰，其余区域模糊。", 126);
             AddStep(2, "需要立即隐藏时", "Ctrl+Alt+F 按当前模糊和暗度全屏遮蔽；再次按下恢复光圈。", 205);
-            AddStep(3, "短暂离席", "自动遮罩后，第一次点击只用于恢复，不会传给底层应用。", 284);
+            AddStep(3, "短暂离席", "自动遮罩后，第一次点击或按键只用于恢复，不会传给底层应用。", 284);
 
             Label boundary = new Label();
             boundary.Text = "长时间离开或需要真正阻止他人操作时，请使用 Win+L 锁屏。";

@@ -227,7 +227,7 @@ namespace PrivacyAperture
         private static void ShowAbout()
         {
             MessageBox.Show(
-                "隐私光圈 1.0.0\r\n\r\n" +
+                "隐私光圈 1.0.1\r\n\r\n" +
                 "用途：降低身边路人看到屏幕内容的概率。\r\n\r\n" +
                 "边界：它不是访问控制，也不能替代 Windows 锁屏。" +
                 "录屏、远程控制、管理员程序和外部摄像头可能绕过或记录原始内容。" +

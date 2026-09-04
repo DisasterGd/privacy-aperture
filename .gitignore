@@ -5,11 +5,11 @@ obj/
 # Local diagnostics and synthetic screenshots
 artifacts/
 
-# Keep only the first formal release; older release folders are intentionally removed.
+# Keep only the current formal release; older release folders are intentionally removed.
 releases/*
-!releases/1.0.0/
-!releases/1.0.0/**
-releases/1.0.0/*.pdb
+!releases/1.0.1/
+!releases/1.0.1/**
+releases/1.0.1/*.pdb
 
 # Visual Studio / user-specific files
 .vs/
