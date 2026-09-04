@@ -1,0 +1,69 @@
+# 隐私光圈 Privacy Aperture
+
+一个纯本地 Windows 防窥工具：屏幕内容在 GPU 上实时模糊，只有鼠标附近的椭圆区域保持清晰；离席后可自动进入全遮蔽。
+
+## 当前版本（1.0.0）
+
+- 使用 DXGI Desktop Duplication 捕获桌面，使用 Direct3D 11 双通道着色器完成近似高斯模糊。
+- 鼠标光圈按屏幕刷新节奏移动，不再使用旧版低帧率 GDI/CPU 捕获路径。
+- 可调整清晰范围、模糊强度、背景暗度和离席等待时间；模糊强度范围为 0–30，0 表示只暗化、不模糊。
+- 新配置默认模糊强度为 1、背景暗度为 0%；首次双击启动应用时会显示一次简短的新手引导。
+- 离席等待以分钟显示，范围为 0.5–30 分钟，每次可精确调整 0.5 分钟。
+- 日常保护和手动全遮蔽始终置顶、无焦点并点击穿透，不妨碍操作底层应用。
+- Ctrl+Alt+B 开关保护；Ctrl+Alt+F 切换全遮蔽/鼠标光圈。手动全遮蔽与自动遮罩都使用当前模糊强度和背景暗度。
+- 离席后无论原本是否开启保护，都会使用当前模糊强度和背景暗度进行全屏自动遮罩，包括鼠标附近。
+- 单纯移动鼠标不会解除自动遮罩；点击任意鼠标键或按任意键后，恢复自动遮罩前的保护/未保护状态。用于唤醒的第一次鼠标点击会被完整拦截，不会作用于底层应用。
+- 所有设置只保存在当前用户的 `LocalAppData/PrivacyAperture/settings.xml`。
+- 无网络请求、无账号、无遥测；正常运行不会保存屏幕截图。
+
+当前 1.0.0 版只覆盖显卡枚举到的第一块显示器。多显示器完整支持仍需为每个输出创建独立复制与渲染目标。
+
+## 运行
+
+当前预编译版位于 `releases/1.0.0`。保持下面两个文件在同一个目录，双击 EXE：
+
+- `releases/1.0.0/PrivacyAperture.exe`
+- `releases/1.0.0/PrivacyAperture.Renderer.dll`
+
+启动后程序常驻系统托盘，默认立即开启保护。
+
+## 构建与验证
+
+本项目在 Windows x64 上构建。托盘程序使用 .NET Framework，GPU 渲染器需要 Visual Studio Build Tools 的 C++ 工具链与 Windows SDK。本机执行：
+
+    powershell -ExecutionPolicy Bypass -File .\build.ps1 -RunTests
+
+运行短时 GPU 性能诊断：
+
+    .\bin\PrivacyAperture.exe --runtime-diagnostic .\artifacts\runtime-diagnostic.txt
+
+验证普通遮罩点击穿透、自动遮罩唤醒点击被拦截，以及键鼠唤醒：
+
+    .\bin\PrivacyAperture.exe --interaction-diagnostic .\artifacts\interaction-diagnostic.txt
+
+在合成桌面上生成 GPU 光圈和全遮蔽的视觉证据：
+
+    .\bin\PrivacyAperture.exe --gpu-visual-test .\artifacts\gpu-visual-test
+
+视觉测试只使用程序生成的假桌面；不会把真实桌面截图保存到项目中。
+
+## 必须知道的安全边界
+
+这是一层给人眼看的视觉遮罩，不是访问控制或数据防泄漏系统。
+
+- 适合：开放办公区、咖啡店、Agent 在本机运行时降低路人顺手看到内容的概率。
+- 不适合：对抗管理员权限程序、恶意软件、远程控制、录屏、外部摄像头或有意操作电脑的人。
+- 为避免实时捕获把遮罩自己再次捕获而形成递归画面，遮罩窗口使用 `WDA_EXCLUDEFROMCAPTURE`。其他捕获程序可能因此直接看到未模糊的底层桌面。
+- 长时间离席、设备无人看管或内容敏感时，请使用 Win+L。锁屏才是正确的访问控制。
+
+支持目标为 Windows 10 2004 及之后版本、Windows 11 x64。
+
+## 项目结构
+
+- `src`：WinForms 托盘、设置、快捷键和诊断代码。
+- `native/GpuRenderer.cpp`：DXGI + Direct3D 11 GPU 渲染器。
+- `assets`：应用图标原图和多尺寸 Windows ICO。
+- `docs/plans`：产品设计、威胁模型和实现记录。
+- `build.ps1`：本机构建脚本。
+- `artifacts`：本地验证输出。
+- `bin`：编译输出。
