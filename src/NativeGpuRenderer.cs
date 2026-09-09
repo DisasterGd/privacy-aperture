@@ -46,6 +46,12 @@ namespace PrivacyAperture
         internal static extern void RendererResetStats();
 
         [DllImport("PrivacyAperture.Renderer.dll", CallingConvention = CallingConvention.StdCall)]
+        internal static extern void RendererSimulateCaptureLoss(int failedRetries);
+
+        [DllImport("PrivacyAperture.Renderer.dll", CallingConvention = CallingConvention.StdCall)]
+        internal static extern ulong RendererGetCapturedFrames();
+
+        [DllImport("PrivacyAperture.Renderer.dll", CallingConvention = CallingConvention.StdCall)]
         internal static extern void RendererGetStats(out Stats stats);
     }
 }

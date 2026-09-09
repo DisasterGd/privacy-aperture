@@ -26,6 +26,11 @@ namespace PrivacyAperture
                 return SelfTest.GenerateEvidence(directory) ? 0 : 1;
             }
 
+            if (args.Length > 1 && String.Equals(args[0], "--capture-recovery-test", StringComparison.OrdinalIgnoreCase))
+            {
+                return CaptureRecoveryDiagnostic.Run(Path.GetFullPath(args[1])) ? 0 : 1;
+            }
+
             if (args.Length > 0 && String.Equals(args[0], "--runtime-diagnostic", StringComparison.OrdinalIgnoreCase))
             {
                 string reportPath = args.Length > 1

@@ -28,6 +28,8 @@ namespace
     std::atomic<int> g_dimPercent(18);
     std::atomic<LONG> g_initializationResult(E_FAIL);
     std::atomic<LONG> g_lastError(S_OK);
+    std::atomic<int> g_testCaptureFailures(0);
+    std::atomic<unsigned long long> g_capturedFrames(0);
     std::atomic<LONG> g_width(0);
     std::atomic<LONG> g_height(0);
     std::atomic<unsigned long long> g_frames(0);
@@ -168,6 +170,8 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
         UINT width = 0;
         UINT height = 0;
         bool hasFrame = false;
+        ULONGLONG nextCaptureRetry = 0;
+        int simulatedCaptureFailures = 0;
 
         HRESULT InitializeWindow()
         {
@@ -359,15 +363,51 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 
         HRESULT AcquireFrame()
         {
+            int requestedFailures = g_testCaptureFailures.exchange(0);
+            if (requestedFailures > 0)
+            {
+                duplication.Reset();
+                simulatedCaptureFailures = requestedFailures;
+                nextCaptureRetry = 0;
+            }
+            // The secure desktop may reject duplication for the entire lock period.
+            // Keep the last blurred frame and retry without touching a null COM object.
+            if (!duplication)
+            {
+                if (GetTickCount64() < nextCaptureRetry)
+                {
+                    Sleep(16);
+                    return S_FALSE;
+                }
+                HRESULT recovery;
+                if (simulatedCaptureFailures > 0)
+                {
+                    --simulatedCaptureFailures;
+                    recovery = E_ACCESSDENIED;
+                }
+                else
+                {
+                    recovery = output1->DuplicateOutput(device.Get(), &duplication);
+                }
+                if (FAILED(recovery))
+                {
+                    duplication.Reset();
+                    nextCaptureRetry = GetTickCount64() + 500;
+                    return recovery;
+                }
+                nextCaptureRetry = 0;
+                SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
             DXGI_OUTDUPL_FRAME_INFO frameInfo = {};
             ComPtr<IDXGIResource> desktopResource;
             HRESULT result = duplication->AcquireNextFrame(16, &frameInfo, &desktopResource);
             if (result == DXGI_ERROR_WAIT_TIMEOUT) return S_FALSE;
-            if (result == DXGI_ERROR_ACCESS_LOST)
+            if (result == DXGI_ERROR_ACCESS_LOST || result == DXGI_ERROR_SESSION_DISCONNECTED)
             {
                 duplication.Reset();
-                result = output1->DuplicateOutput(device.Get(), &duplication);
-                return FAILED(result) ? result : S_FALSE;
+                nextCaptureRetry = GetTickCount64() + 500;
+                return result;
             }
             if (FAILED(result)) return result;
 
@@ -381,6 +421,7 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
             {
                 context->CopyResource(captureTexture.Get(), desktopTexture.Get());
                 hasFrame = true;
+                ++g_capturedFrames;
             }
             duplication->ReleaseFrame();
             return result;
@@ -544,6 +585,7 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
             {
                 HRESULT captureResult = renderer.AcquireFrame();
                 if (FAILED(captureResult)) g_lastError.store(captureResult);
+                else if (captureResult == S_OK) g_lastError.store(S_OK);
             }
             HRESULT renderResult = renderer.Render();
             if (FAILED(renderResult)) g_lastError.store(renderResult);
@@ -649,6 +691,16 @@ extern "C"
     {
         g_frames.store(0);
         g_totalRenderMicroseconds.store(0);
+    }
+
+    __declspec(dllexport) void __stdcall RendererSimulateCaptureLoss(int failedRetries)
+    {
+        g_testCaptureFailures.store(failedRetries > 0 ? failedRetries : 1);
+    }
+
+    __declspec(dllexport) unsigned long long __stdcall RendererGetCapturedFrames()
+    {
+        return g_capturedFrames.load();
     }
 
     __declspec(dllexport) void __stdcall RendererGetStats(RendererStats* stats)
