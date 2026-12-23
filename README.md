@@ -2,11 +2,20 @@
 
 一个纯本地 Windows 防窥工具：屏幕内容在 GPU 上实时模糊，只有鼠标附近的椭圆区域保持清晰；离席后可自动进入全遮蔽。
 
-## 当前版本（1.0.3）
+## 关于本 fork
+
+本仓库 fork 自 [asherydbs/privacy-aperture](https://github.com/asherydbs/privacy-aperture)，主要修改：
+
+- 1.0.4：DXGI 桌面复制失败时（如混合显卡笔记本上独显无法复制核显扫描的主屏，`DuplicateOutput` 返回 `DXGI_ERROR_UNSUPPORTED`）自动回退到 Windows.Graphics.Capture 经 DWM 合成层捕获，模糊管线不变。
+- build.ps1 的 vcvars64 路径适配本机 Visual Studio 安装位置。
+
+## 当前版本（1.0.4）
+
+- 桌面捕获增加 Windows.Graphics.Capture 回退：混合显卡笔记本等 DXGI 桌面复制不可用（`DXGI_ERROR_UNSUPPORTED`）的环境会自动改用 WGC 经 DWM 合成层捕获主屏，渲染管线不变。
 
 - 修复锁屏导致桌面捕获失效、重建失败后访问空对象的崩溃；保留最后一帧并每 0.5 秒重试，捕获恢复后继续实时渲染。
 
-- 使用 DXGI Desktop Duplication 捕获桌面，使用 Direct3D 11 双通道着色器完成近似高斯模糊。
+- 使用 DXGI Desktop Duplication 捕获桌面（不可用时回退 Windows.Graphics.Capture），使用 Direct3D 11 双通道着色器完成近似高斯模糊。
 - 鼠标光圈按屏幕刷新节奏移动，不再使用旧版低帧率 GDI/CPU 捕获路径。
 - 可调整清晰范围、模糊强度、背景暗度和离席等待时间；模糊强度范围为 0–30，0 表示只暗化、不模糊。
 - 新配置默认模糊强度为 1、背景暗度为 0%；首次双击启动应用时会显示一次简短的新手引导。
