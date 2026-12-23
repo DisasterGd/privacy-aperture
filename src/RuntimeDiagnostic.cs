@@ -19,6 +19,7 @@ namespace PrivacyAperture
             bool rendererActive;
             bool captureExclusionActive;
             string error;
+            string captureModeName = "direct3d11_dxgi";
             double averageRenderMilliseconds;
             long renderedFrames;
             double wallMilliseconds;
@@ -72,6 +73,7 @@ namespace PrivacyAperture
                 rendererActive = overlay.RendererActive;
                 captureExclusionActive = overlay.CaptureExclusionActive;
                 error = overlay.LastRendererError;
+                captureModeName = overlay.CaptureModeName;
                 averageRenderMilliseconds = overlay.AverageRenderMilliseconds;
                 renderedFrames = overlay.RenderedFrameCount;
                 overlay.SetProtectionEnabled(false);
@@ -99,7 +101,7 @@ namespace PrivacyAperture
 
             StringBuilder report = new StringBuilder();
             report.AppendLine(passed ? "PASS" : "FAIL");
-            report.AppendLine("renderer=direct3d11_dxgi");
+            report.AppendLine("renderer=" + captureModeName);
             report.AppendLine("renderer_active=" + rendererActive);
             report.AppendLine("capture_exclusion=" + captureExclusionActive);
             report.AppendLine("frames=" + renderedFrames);

@@ -15,6 +15,7 @@ namespace PrivacyAperture
             public int Height;
             public long Frames;
             public double AverageRenderMilliseconds;
+            public int CaptureMode;
         }
 
         [DllImport("PrivacyAperture.Renderer.dll", CallingConvention = CallingConvention.StdCall)]

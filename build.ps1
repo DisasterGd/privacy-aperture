@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $compiler = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$nativeEnvironment = 'D:\software\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
+$nativeEnvironment = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
 $outputDirectory = if ([String]::IsNullOrWhiteSpace($BuildOutputDirectory)) {
     Join-Path $projectRoot 'bin'
 } elseif ([IO.Path]::IsPathRooted($BuildOutputDirectory)) {
@@ -52,9 +52,11 @@ if (-not (Test-Path -LiteralPath $nativeObjectDirectory -PathType Container)) {
 
 $nativePdb = Join-Path $nativeObjectDirectory 'PrivacyAperture.Renderer.pdb'
 $nativeImportLibrary = Join-Path $nativeObjectDirectory 'PrivacyAperture.Renderer.lib'
-$nativeCommand = 'call "' + $nativeEnvironment + '" >nul && cl.exe /nologo /std:c++17 /O2 /MT /EHsc /W4 /DUNICODE /D_UNICODE /LD "' +
+$nativeCommand = 'call "' + $nativeEnvironment + '" >nul && cl.exe /nologo /std:c++17 /O2 /MT /EHsc /W4 /DUNICODE /D_UNICODE ' +
+    '/I "%WindowsSdkDir%Include\%WindowsSDKVersion%cppwinrt" ' +
+    '/LD "' +
     $nativeSource + '" /Fo"' + $nativeObjectDirectory + '\\" /link /OUT:"' + $nativeOutput + '" /PDB:"' +
-    $nativePdb + '" /IMPLIB:"' + $nativeImportLibrary + '" user32.lib d3d11.lib dxgi.lib d3dcompiler.lib'
+    $nativePdb + '" /IMPLIB:"' + $nativeImportLibrary + '" user32.lib d3d11.lib dxgi.lib d3dcompiler.lib WindowsApp.lib'
 & cmd.exe /d /s /c $nativeCommand
 if ($LASTEXITCODE -ne 0) {
     throw "原生 GPU 渲染器编译失败，退出码：$LASTEXITCODE"

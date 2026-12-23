@@ -33,11 +33,13 @@ namespace PrivacyAperture
         {
             get
             {
+                NativeGpuRenderer.Stats stats = GetStats();
                 if (!String.IsNullOrEmpty(startupError))
                 {
-                    return startupError;
+                    return stats.LastError < 0
+                        ? startupError + "（0x" + unchecked((uint)stats.LastError).ToString("X8") + "）"
+                        : startupError;
                 }
-                NativeGpuRenderer.Stats stats = GetStats();
                 return stats.LastError < 0
                     ? "GPU 渲染错误：0x" + unchecked((uint)stats.LastError).ToString("X8")
                     : null;
@@ -56,6 +58,11 @@ namespace PrivacyAperture
         public bool CaptureExclusionActive
         {
             get { return GetStats().DisplayAffinityActive != 0; }
+        }
+
+        public string CaptureModeName
+        {
+            get { return GetStats().CaptureMode == 1 ? "windows_graphics_capture" : "direct3d11_dxgi"; }
         }
 
         public double AverageRenderMilliseconds

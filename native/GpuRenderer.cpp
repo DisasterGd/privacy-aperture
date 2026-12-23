@@ -1,15 +1,49 @@
 #define WIN32_LEAN_AND_MEAN
+#define _WIN32_WINNT 0x0A00
+#define WINVER 0x0A00
+#define _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <dxgi1_2.h>
 #include <wrl/client.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Graphics.Capture.h>
+#include <winrt/Windows.Graphics.DirectX.h>
+#include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
 
 using Microsoft::WRL::ComPtr;
+
+// Windows.Graphics.Capture fallback: DXGI desktop duplication cannot capture a
+// monitor scanned out by a different adapter (e.g. hybrid-graphics laptops where
+// the iGPU drives the panel while DXGI exposes outputs under the dGPU), which
+// reports DXGI_ERROR_UNSUPPORTED from DuplicateOutput. WGC goes through the DWM
+// composition layer and is not bound to the scanning adapter.
+namespace wgc = winrt::Windows::Graphics::Capture;
+namespace wgdx = winrt::Windows::Graphics::DirectX;
+namespace wgd3d11 = winrt::Windows::Graphics::DirectX::Direct3D11;
+
+// Interop interfaces declared locally instead of including the SDK interop
+// headers: those declare types in the global Windows namespace, which collides
+// with the winrt projection depending on include order.
+struct __declspec(uuid("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1"))
+    IDirect3DDxgiInterfaceAccess : IUnknown
+{
+    virtual HRESULT __stdcall GetInterface(REFIID iid, void** p) = 0;
+};
+
+struct __declspec(uuid("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356"))
+    IGraphicsCaptureItemInterop : IUnknown
+{
+    virtual HRESULT __stdcall CreateForWindow(HWND window, REFIID iid, void** result) = 0;
+    virtual HRESULT __stdcall CreateForMonitor(HMONITOR monitor, REFIID iid, void** result) = 0;
+};
+
+extern "C" HRESULT WINAPI CreateDirect3D11DeviceFromDXGIDevice(IDXGIDevice* dxgiDevice, IInspectable** graphicsDevice);
 
 namespace
 {
@@ -35,6 +69,8 @@ namespace
     std::atomic<unsigned long long> g_frames(0);
     std::atomic<unsigned long long> g_totalRenderMicroseconds(0);
     std::atomic<LONG> g_affinityActive(FALSE);
+    // 0 = DXGI desktop duplication, 1 = Windows.Graphics.Capture fallback
+    std::atomic<int> g_captureMode(0);
     HANDLE g_thread = nullptr;
     HANDLE g_readyEvent = nullptr;
     HWND g_window = nullptr;
@@ -148,6 +184,12 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
     {
         HWND window = nullptr;
         RECT desktopRect = {};
+        HMONITOR targetMonitor = nullptr;
+        bool useWgcCapture = false;
+        wgd3d11::IDirect3DDevice wgcDevice{ nullptr };
+        wgc::GraphicsCaptureItem wgcItem{ nullptr };
+        wgc::Direct3D11CaptureFramePool wgcPool{ nullptr };
+        wgc::GraphicsCaptureSession wgcSession{ nullptr };
         ComPtr<IDXGIFactory1> factory;
         ComPtr<IDXGIAdapter1> adapter;
         ComPtr<IDXGIOutput> output;
@@ -193,6 +235,7 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
             result = output->GetDesc(&outputDescription);
             if (FAILED(result)) return result;
             desktopRect = outputDescription.DesktopCoordinates;
+            targetMonitor = outputDescription.Monitor;
             width = static_cast<UINT>(desktopRect.right - desktopRect.left);
             height = static_cast<UINT>(desktopRect.bottom - desktopRect.top);
 
@@ -258,11 +301,6 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
             }
             if (FAILED(result)) return result;
 
-            result = output.As(&output1);
-            if (FAILED(result)) return result;
-            result = output1->DuplicateOutput(device.Get(), &duplication);
-            if (FAILED(result)) return result;
-
             DXGI_SWAP_CHAIN_DESC swapDescription = {};
             swapDescription.BufferDesc.Width = width;
             swapDescription.BufferDesc.Height = height;
@@ -283,6 +321,59 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
             result = device->CreateRenderTargetView(backBuffer.Get(), nullptr, &backBufferView);
             if (FAILED(result)) return result;
             return InitializeShaders();
+        }
+
+        HRESULT TryInitializeDxgiDuplication()
+        {
+            HRESULT result = output.As(&output1);
+            if (FAILED(result)) return result;
+            return output1->DuplicateOutput(device.Get(), &duplication);
+        }
+
+        HRESULT TryInitializeWgcCapture()
+        {
+            try
+            {
+                wgcSession = nullptr;
+                wgcPool = nullptr;
+                wgcItem = nullptr;
+                winrt::init_apartment(winrt::apartment_type::multi_threaded);
+
+                ComPtr<IDXGIDevice> dxgiDevice;
+                HRESULT result = device.As(&dxgiDevice);
+                if (FAILED(result)) return result;
+                winrt::com_ptr<::IInspectable> deviceInspectable;
+                result = CreateDirect3D11DeviceFromDXGIDevice(dxgiDevice.Get(), deviceInspectable.put());
+                if (FAILED(result)) return result;
+                wgd3d11::IDirect3DDevice captureDevice = deviceInspectable.as<wgd3d11::IDirect3DDevice>();
+
+                auto interop = winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+                winrt::com_ptr<::IInspectable> itemInspectable;
+                result = interop->CreateForMonitor(targetMonitor, winrt::guid_of<wgc::GraphicsCaptureItem>(), itemInspectable.put_void());
+                if (FAILED(result)) return result;
+                wgcItem = itemInspectable.as<wgc::GraphicsCaptureItem>();
+                wgcDevice = captureDevice;
+
+                wgcPool = wgc::Direct3D11CaptureFramePool::Create(
+                    captureDevice,
+                    wgdx::DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                    2,
+                    wgcItem.Size());
+                wgcSession = wgcPool.CreateCaptureSession(wgcItem);
+                try { wgcSession.IsCursorCaptureEnabled(false); } catch (...) {}
+                try { wgcSession.IsBorderRequired(false); } catch (...) {}
+                wgcSession.StartCapture();
+                useWgcCapture = true;
+                return S_OK;
+            }
+            catch (winrt::hresult_error& error)
+            {
+                return static_cast<HRESULT>(error.code().value);
+            }
+            catch (...)
+            {
+                return E_FAIL;
+            }
         }
 
         HRESULT InitializeShaders()
@@ -362,6 +453,55 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
         }
 
         HRESULT AcquireFrame()
+        {
+            return useWgcCapture ? AcquireFrameWgc() : AcquireFrameDxgi();
+        }
+
+        HRESULT AcquireFrameWgc()
+        {
+            try
+            {
+                wgc::Direct3D11CaptureFrame frame = wgcPool.TryGetNextFrame();
+                if (!frame) return S_FALSE;
+
+                winrt::Windows::Graphics::SizeInt32 contentSize = frame.ContentSize();
+                if (contentSize.Width != static_cast<int>(width) || contentSize.Height != static_cast<int>(height))
+                {
+                    wgcPool.Recreate(wgcDevice, wgdx::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, contentSize);
+                }
+
+                wgd3d11::IDirect3DSurface surface = frame.Surface();
+                ComPtr<IDirect3DDxgiInterfaceAccess> access;
+                HRESULT result = static_cast<::IUnknown*>(winrt::get_unknown(surface))->QueryInterface(
+                    __uuidof(IDirect3DDxgiInterfaceAccess), (void**)access.ReleaseAndGetAddressOf());
+                ComPtr<ID3D11Texture2D> frameTexture;
+                if (SUCCEEDED(result))
+                {
+                    result = access->GetInterface(__uuidof(ID3D11Texture2D), (void**)frameTexture.GetAddressOf());
+                }
+                if (SUCCEEDED(result))
+                {
+                    result = EnsureFrameResources(frameTexture.Get());
+                }
+                if (SUCCEEDED(result))
+                {
+                    context->CopyResource(captureTexture.Get(), frameTexture.Get());
+                    hasFrame = true;
+                    ++g_capturedFrames;
+                }
+                return result;
+            }
+            catch (winrt::hresult_error& error)
+            {
+                return static_cast<HRESULT>(error.code().value);
+            }
+            catch (...)
+            {
+                return E_FAIL;
+            }
+        }
+
+        HRESULT AcquireFrameDxgi()
         {
             int requestedFailures = g_testCaptureFailures.exchange(0);
             if (requestedFailures > 0)
@@ -510,6 +650,18 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 
         void Shutdown()
         {
+            if (wgcSession)
+            {
+                try { wgcSession.Close(); } catch (...) {}
+                wgcSession = nullptr;
+            }
+            if (wgcPool)
+            {
+                try { wgcPool.Close(); } catch (...) {}
+                wgcPool = nullptr;
+            }
+            wgcItem = nullptr;
+            wgcDevice = nullptr;
             if (context) context->ClearState();
             if (window)
             {
@@ -534,6 +686,29 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
         Renderer renderer;
         HRESULT result = renderer.InitializeWindow();
         if (SUCCEEDED(result)) result = renderer.InitializeD3D();
+        if (SUCCEEDED(result))
+        {
+            // Prefer DXGI duplication; fall back to WGC when the primary output
+            // rejects duplication (hybrid-graphics scanout, redirected outputs).
+            result = renderer.TryInitializeDxgiDuplication();
+            if (SUCCEEDED(result))
+            {
+                g_captureMode.store(0);
+            }
+            else
+            {
+                result = renderer.TryInitializeWgcCapture();
+                if (FAILED(result))
+                {
+                    // First-run initialization can transiently fail (e.g. real-time
+                    // AV scanning a freshly written binary); retry once before
+                    // giving up.
+                    Sleep(400);
+                    result = renderer.TryInitializeWgcCapture();
+                }
+                if (SUCCEEDED(result)) g_captureMode.store(1);
+            }
+        }
         g_initializationResult.store(result);
         g_lastError.store(result);
         SetEvent(g_readyEvent);
@@ -608,6 +783,7 @@ extern "C"
         int height;
         unsigned long long frames;
         double averageRenderMilliseconds;
+        int captureMode;
     };
 
     __declspec(dllexport) BOOL __stdcall RendererStart()
@@ -716,5 +892,6 @@ extern "C"
         stats->averageRenderMilliseconds = frames == 0
             ? 0.0
             : static_cast<double>(g_totalRenderMicroseconds.load()) / static_cast<double>(frames) / 1000.0;
+        stats->captureMode = g_captureMode.load();
     }
 }
