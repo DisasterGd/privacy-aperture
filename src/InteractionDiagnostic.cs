@@ -16,7 +16,7 @@ namespace PrivacyAperture
         private const uint KeyboardEventKeyUp = 0x0002;
         private const byte VirtualKeyControl = 0x11;
         private const byte VirtualKeyMenu = 0x12;
-        private const byte VirtualKeyF = 0x46;
+        private const byte VirtualKeyH = 0x48;
 
         public static bool Run(string reportPath)
         {
@@ -158,7 +158,7 @@ namespace PrivacyAperture
                     }
                     else if (phase == 7)
                     {
-                        // Continue the Ctrl+Alt+F combination after the wake
+                        // Continue the Ctrl+Alt+H combination after the wake
                         // message has had a chance to run. Every key must still
                         // be swallowed as part of the deferred hook lifetime.
                         keybd_event(VirtualKeyMenu, 0, 0, UIntPtr.Zero);
@@ -166,12 +166,12 @@ namespace PrivacyAperture
                     }
                     else if (phase == 8)
                     {
-                        keybd_event(VirtualKeyF, 0, 0, UIntPtr.Zero);
+                        keybd_event(VirtualKeyH, 0, 0, UIntPtr.Zero);
                         phase = 9;
                     }
                     else if (phase == 9)
                     {
-                        keybd_event(VirtualKeyF, 0, KeyboardEventKeyUp, UIntPtr.Zero);
+                        keybd_event(VirtualKeyH, 0, KeyboardEventKeyUp, UIntPtr.Zero);
                         phase = 10;
                     }
                     else if (phase == 10)

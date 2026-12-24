@@ -291,7 +291,7 @@ namespace PrivacyAperture
         private static void ShowAbout()
         {
             MessageBox.Show(
-                "隐私光圈 1.0.3\r\n\r\n" +
+                "隐私光圈 1.0.4\r\n\r\n" +
                 "用途：降低身边路人看到屏幕内容的概率。\r\n\r\n" +
                 "边界：它不是访问控制，也不能替代 Windows 锁屏。" +
                 "录屏、远程控制、管理员程序和外部摄像头可能绕过或记录原始内容。" +
@@ -309,18 +309,18 @@ namespace PrivacyAperture
                 protectionItem.Text = protectionState.ProtectionEnabled
                     ? "自动遮罩中（原状态：保护中）"
                     : "自动遮罩中（原状态：未保护）";
-                shieldItem.Text = "恢复自动遮罩前状态（Ctrl+Alt+F）";
+                shieldItem.Text = "恢复自动遮罩前状态（" + HotkeyWindow.ShieldHotkeyDisplay + "）";
                 shieldItem.Enabled = true;
                 notifyIcon.Text = "隐私光圈：自动全屏遮罩中";
                 return;
             }
 
             protectionItem.Text = protectionState.ProtectionEnabled
-                ? "✓ 保护已开启（Ctrl+Alt+B）"
-                : "开启保护（Ctrl+Alt+B）";
+                ? "✓ 保护已开启（" + HotkeyWindow.ProtectionHotkeyDisplay + "）"
+                : "开启保护（" + HotkeyWindow.ProtectionHotkeyDisplay + "）";
             shieldItem.Text = protectionState.ManualShield
-                ? "恢复鼠标光圈（Ctrl+Alt+F）"
-                : "立即全遮蔽（Ctrl+Alt+F）";
+                ? "恢复鼠标光圈（" + HotkeyWindow.ShieldHotkeyDisplay + "）"
+                : "立即全遮蔽（" + HotkeyWindow.ShieldHotkeyDisplay + "）";
             shieldItem.Enabled = true;
             if (!protectionState.ProtectionEnabled)
             {

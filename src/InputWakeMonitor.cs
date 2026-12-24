@@ -216,7 +216,7 @@ namespace PrivacyAperture
                     {
                         // Keep swallowing keys pressed while the wake message is
                         // being dispatched as well. This matters for fast
-                        // modifier combinations (for example Ctrl+Alt+F):
+                        // modifier combinations (for example Ctrl+Alt+H):
                         // every swallowed key must remain tracked until its own
                         // key-up arrives, otherwise the hook could be removed
                         // while a later key-up is still in flight.
