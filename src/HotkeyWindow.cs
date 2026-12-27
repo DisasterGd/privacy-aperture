@@ -18,8 +18,9 @@ namespace PrivacyAperture
         //   Ctrl+Alt+A 截图、Ctrl+Alt+S 录屏、Ctrl+Alt+Z 提取消息（QQ 系）
         //   Ctrl+Alt+Y 百度网盘锁定、Ctrl+Alt+W 微信类工具
         //   Ctrl+Alt+M 音乐播放器静音类热键
+        //   Ctrl+Alt+K KeePass 显示主窗口（本机实测被占用）
         // =====================================================================
-        private const uint ProtectionVirtualKey = 0x4B; // K —— 开关保护
+        private const uint ProtectionVirtualKey = 0x50; // P —— 开关保护（P = protect；K 被 KeePass 占用，2026-12-27 实测 Ctrl+Alt+P 空闲）
         private const uint ShieldVirtualKey = 0x48;     // H —— 全屏遮蔽（M 在本机被占用，H = hide）
 
         // 界面显示用文本，由上面的键码自动生成，不要手改。
